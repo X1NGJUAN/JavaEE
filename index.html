@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>次元收藏阁 - ACG模玩手办图鉴流转平台</title>
+    <!-- 引入网站图标（防止控制台报 favicon.ico 404 错误） -->
+    <link rel="icon" href="data:;base64,=">
+    <!-- 引入 Element Plus 样式 -->
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css" />
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <script src="https://unpkg.com/echarts/dist/echarts.min.js"></script>
+    <style>
+        body { margin: 0; background-color: #f4f6f9; font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', sans-serif; }
+        .header-bar { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .main-container { padding: 25px 30px; max-width: 1300px; margin: 0 auto; }
+        .stat-card { border-radius: 12px; margin-bottom: 20px; transition: transform 0.2s; }
+        .stat-card:hover { transform: translateY(-3px); }
+        .figure-card { border-radius: 12px; overflow: hidden; margin-bottom: 20px; transition: all 0.3s; }
+        .figure-card:hover { box-shadow: 0 10px 20px rgba(0,0,0,0.12); }
+        .figure-img { width: 100%; height: 220px; object-fit: cover; }
+        .tag-group { display: flex; justify-content: space-between; margin-bottom: 8px; }
+        .price-text { color: #f56c6c; font-size: 20px; font-weight: bold; }
+        .maker-link:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+<div id="app">
+    <!-- 导航条 -->
+    <div class="header-bar">
+        <div style="font-size: 22px; font-weight: bold;">🌸 次元收藏阁 (OtakuHub)</div>
+        <div>
+            <el-button type="success" round @click="openDialog('add')">+ 发布新手办周边</el-button>
+        </div>
+    </div>
+
+    <div class="main-container">
+        <!-- ECharts 数据看板区域（加分项展示） -->
+        <el-row :gutter="20" style="margin-bottom: 15px;">
+            <el-col :span="12">
+                <el-card shadow="hover" class="stat-card">
+                    <div style="font-weight: bold; margin-bottom: 10px;">📊 稀有度分布看板 (ECharts)</div>
+                    <div id="rarityChart" style="height: 240px; width: 100%;"></div>
+                </el-card>
+            </el-col>
+            <el-col :span="12">
+                <el-card shadow="hover" class="stat-card">
+                    <div style="font-weight: bold; margin-bottom: 10px;">📦 收藏状态概览 (ECharts)</div>
+                    <div id="statusChart" style="height: 240px; width: 100%;"></div>
+                </el-card>
+            </el-col>
+        </el-row>
+
+        <!-- 搜索筛选栏（加分项展示） -->
+        <el-card shadow="never" style="margin-bottom: 20px; border-radius: 10px;">
+            <el-row :gutter="15">
+                <el-col :span="8">
+                    <el-input v-model="query.keyword" placeholder="搜索手办名 / 番剧 / 角色名 / 厂商" clearable @clear="loadFigures"></el-input>
+                </el-col>
+                <el-col :span="5">
+                    <el-select v-model="query.rarity" placeholder="筛选稀有度" clearable @change="loadFigures">
+                        <el-option label="UR (超稀有)" value="UR"></el-option>
+                        <el-option label="SSR (限定珍藏)" value="SSR"></el-option>
+                        <el-option label="SR (普通比例)" value="SR"></el-option>
+                        <el-option label="R (景品周边)" value="R"></el-option>
+                    </el-select>
+                </el-col>
+                <el-col :span="5">
+                    <el-select v-model="query.status" placeholder="筛选状态" clearable @change="loadFigures">
+                        <el-option label="想买" value="想买"></el-option>
+                        <el-option label="已预定" value="已预定"></el-option>
+                        <el-option label="已入柜" value="已入柜"></el-option>
+                    </el-select>
+                </el-col>
+                <el-col :span="6">
+                    <el-button type="primary" @click="loadFigures">查询</el-button>
+                    <el-button @click="resetQuery">重置</el-button>
+                </el-col>
+            </el-row>
+        </el-card>
+
+        <!-- 手办卡片列表 -->
+        <el-row :gutter="20">
+            <el-col :span="6" v-for="item in figureList" :key="item.id">
+                <el-card :body-style="{ padding: '0px' }" class="figure-card">
+                    <img :src="item.imageUrl || 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=400'" class="figure-img" />
+                    <div style="padding: 14px;">
+                        <div class="tag-group">
+                            <el-tag size="small" effect="dark" :type="getRarityTag(item.rarity)">{{ item.rarity }}</el-tag>
+                            <el-tag size="small" type="info">{{ item.status }}</el-tag>
+                        </div>
+                        <div style="font-weight: bold; font-size: 16px; margin: 6px 0;" :title="item.figureName">{{ item.figureName }}</div>
+                        <div style="font-size: 13px; color: #888;">
+                            所属:
+                            <span v-if="item.animeName"
+                                  @click="openWiki(item.animeName)"
+                                  style="cursor: pointer; color: #409EFF;"
+                                  :title="'点击在萌娘百科查看作品：' + item.animeName">
+                                {{ item.animeName }}
+                            </span>
+                            <span v-if="item.animeName && item.characterName"> · </span>
+                            <span v-if="item.characterName"
+                                  @click="openWiki(item.characterName)"
+                                  style="cursor: pointer; color: #ff69b4; font-weight: 500;"
+                                  :title="'点击在萌娘百科查看角色：' + item.characterName">
+                                📖 {{ item.characterName }}
+                            </span>
+                        </div>
+                        <!-- 优化后的厂商展示区域：本站快速筛选 + 外部维基直通 -->
+                        <div style="font-size: 13px; color: #aaa; margin: 4px 0;">
+                            厂商：
+                            <span v-if="item.manufacturer">
+                                <span class="maker-link"
+                                      @click="filterByMaker(item.manufacturer)"
+                                      style="cursor: pointer; color: #67c23a; font-weight: 500;"
+                                      :title="'点击在本站只看【' + item.manufacturer + '】的手办'">
+                                    🏷️ {{ item.manufacturer }}
+                                </span>
+                                <span @click="openManufacturer(item.manufacturer)"
+                                      style="cursor: pointer; margin-left: 6px; color: #909399; font-size: 11px;"
+                                      title="前往 Hpoi 模玩手办维基库">
+                                    [Hpoi↗]
+                                </span>
+                            </span>
+                            <span v-else>未知</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                            <span class="price-text">¥{{ item.price }}</span>
+                            <div>
+                                <el-button size="small" type="primary" text @click="openDialog('edit', item)">编辑</el-button>
+                                <el-popconfirm title="确定要删除这个手办吗？" @confirm="deleteFigure(item.id)">
+                                    <template #reference>
+                                        <el-button size="small" type="danger" text>删除</el-button>
+                                    </template>
+                                </el-popconfirm>
+                            </div>
+                        </div>
+                    </div>
+                </el-card>
+            </el-col>
+        </el-row>
+
+        <!-- 分页器（加分项） -->
+        <div style="display: flex; justify-content: center; margin-top: 20px;">
+            <el-pagination
+                    background
+                    layout="prev, pager, next, total"
+                    :page-size="query.size"
+                    :current-page="query.page"
+                    :total="total"
+                    @current-change="handlePageChange">
+            </el-pagination>
+        </div>
+    </div>
+
+    <!-- 新增/编辑 对话框表单（支持文件上传与回显） -->
+    <el-dialog :title="dialogType === 'add' ? '✨ 发布新手办周边' : '✏️ 修改手办资料'" v-model="dialogVisible" width="550px">
+        <el-form :model="form" label-width="90px">
+            <el-form-item label="手办名称" required>
+                <el-input v-model="form.figureName" placeholder="如：初音未来 16周年Ver."></el-input>
+            </el-form-item>
+            <el-form-item label="所属番剧" required>
+                <el-input v-model="form.animeName" placeholder="如：VOCALOID / 葬送的芙莉莲"></el-input>
+            </el-form-item>
+            <el-form-item label="角色名" required>
+                <el-input v-model="form.characterName" placeholder="如：初音未来"></el-input>
+            </el-form-item>
+            <!-- 优化后的厂商选择器：带预设厂商 + 允许自定义输入 -->
+            <el-form-item label="制作厂商">
+                <el-select
+                        v-model="form.manufacturer"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        placeholder="可直接点选大厂，也可手动输入新厂商"
+                        style="width: 100%;">
+                    <el-option-group label="🇯🇵 经典御三家 / 知名大厂">
+                        <el-option label="GoodSmile (良笑社/GSC)" value="GoodSmile"></el-option>
+                        <el-option label="Alter (阿尔塔)" value="Alter"></el-option>
+                        <el-option label="MaxFactory" value="MaxFactory"></el-option>
+                        <el-option label="Kotobukiya (寿屋)" value="寿屋"></el-option>
+                        <el-option label="Bandai (万代/魂限定)" value="万代"></el-option>
+                        <el-option label="MegaHouse" value="MegaHouse"></el-option>
+                        <el-option label="Aniplex+" value="Aniplex+"></el-option>
+                    </el-option-group>
+                    <el-option-group label="🇨🇳 高口碑国创大厂">
+                        <el-option label="Apex-Innovation" value="Apex"></el-option>
+                        <el-option label="Myethos (镜叔)" value="Myethos"></el-option>
+                        <el-option label="HobbyMax" value="HobbyMax"></el-option>
+                        <el-option label="开天工作室" value="开天工作室"></el-option>
+                    </el-option-group>
+                    <el-option-group label="📦 热门景品 / 盒蛋厂">
+                        <el-option label="SEGA (世嘉)" value="SEGA"></el-option>
+                        <el-option label="Taito (太东)" value="Taito"></el-option>
+                        <el-option label="FuRyu" value="FuRyu"></el-option>
+                        <el-option label="POP UP PARADE" value="POP UP PARADE"></el-option>
+                    </el-option-group>
+                </el-select>
+            </el-form-item>
+            <el-form-item label="价格(元)" required>
+                <el-input-number v-model="form.price" :min="0" :precision="2" style="width: 100%;"></el-input-number>
+            </el-form-item>
+            <el-form-item label="评级/稀有度">
+                <el-select v-model="form.rarity" style="width: 100%;">
+                    <el-option label="UR (神物级)" value="UR"></el-option>
+                    <el-option label="SSR (珍藏限定)" value="SSR"></el-option>
+                    <el-option label="SR (普通比例)" value="SR"></el-option>
+                    <el-option label="R (桌面景品)" value="R"></el-option>
+                </el-select>
+            </el-form-item>
+            <el-form-item label="收藏状态">
+                <el-select v-model="form.status" style="width: 100%;">
+                    <el-option label="想买" value="想买"></el-option>
+                    <el-option label="已预定" value="已预定"></el-option>
+                    <el-option label="已入柜" value="已入柜"></el-option>
+                </el-select>
+            </el-form-item>
+            <!-- 实物图本地上传功能 -->
+            <el-form-item label="实物图片">
+                <input type="file" @change="handleFileUpload" accept="image/*" />
+                <div v-if="form.imageUrl" style="margin-top: 10px;">
+                    <img :src="form.imageUrl" style="width: 100px; height: 100px; object-fit: cover; border-radius: 6px; border: 1px solid #ddd;" />
+                </div>
+            </el-form-item>
+        </el-form>
+        <template #footer>
+            <el-button @click="dialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="submitForm">确定保存</el-button>
+        </template>
+    </el-dialog>
+</div>
+
+<script>
+    const { createApp, ref, onMounted } = Vue;
+
+    createApp({
+      setup() {
+        const figureList = ref([]);
+        const total = ref(0);
+        const query = ref({ page: 1, size: 8, keyword: '', rarity: '', status: '' });
+        const dialogVisible = ref(false);
+        const dialogType = ref('add');
+        const form = ref({});
+
+        // 1. 获取列表与分页
+        const loadFigures = () => {
+          axios.get('/api/figures/page', { params: query.value }).then(res => {
+            if (res.data.code === 0) {
+              figureList.value = res.data.data.list;
+              total.value = res.data.data.total;
+            }
+          });
+        };
+
+        // 2. 加载 ECharts 数据大屏
+        const loadCharts = () => {
+          axios.get('/api/figures/dashboard').then(res => {
+            if (res.data.code === 0) {
+              const data = res.data.data;
+              // 稀有度图表
+              const chart1 = echarts.init(document.getElementById('rarityChart'));
+              chart1.setOption({
+                tooltip: { trigger: 'item' },
+                series: [{ type: 'pie', radius: ['40%', '70%'], data: data.rarityStats }]
+              });
+              // 状态图表
+              const chart2 = echarts.init(document.getElementById('statusChart'));
+              chart2.setOption({
+                tooltip: { trigger: 'axis' },
+                xAxis: { type: 'category', data: data.statusStats.map(s => s.name) },
+                yAxis: { type: 'value' },
+                series: [{ type: 'bar', data: data.statusStats.map(s => s.value), itemStyle: { color: '#764ba2' } }]
+              });
+            }
+          });
+        };
+
+        // 3. 文件上传
+        const handleFileUpload = (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const formData = new FormData();
+          formData.append('file', file);
+          axios.post('/api/figures/upload', formData).then(res => {
+            if (res.data.code === 0) {
+              form.value.imageUrl = res.data.data;
+              ElementPlus.ElMessage.success('实物图上传成功！');
+            }
+          });
+        };
+
+        // 4. 打开弹窗
+        const openDialog = (type, row = {}) => {
+          dialogType.value = type;
+          form.value = type === 'add' ? { rarity: 'SSR', status: '已入柜', price: 0 } : { ...row };
+          dialogVisible.value = true;
+        };
+
+        // 5. 保存
+        const submitForm = () => {
+          const api = dialogType.value === 'add'
+                      ? axios.post('/api/figures', form.value)
+                      : axios.put(`/api/figures/${form.value.id}`, form.value);
+          api.then(res => {
+            if (res.data.code === 0) {
+              ElementPlus.ElMessage.success('操作成功');
+              dialogVisible.value = false;
+              loadFigures();
+              loadCharts();
+            }
+          });
+        };
+
+        // 6. 删除
+        const deleteFigure = (id) => {
+          axios.delete(`/api/figures/${id}`).then(res => {
+            if (res.data.code === 0) {
+              ElementPlus.ElMessage.success('删除成功');
+              loadFigures();
+              loadCharts();
+            }
+          });
+        };
+
+        // 7. 打开萌娘百科
+        const openWiki = (keyword) => {
+            if (!keyword) return;
+            let name = String(keyword).trim().replace(/《|》/g, '');
+            const url = 'https://zh.moegirl.org.cn/index.php?search=' + encodeURIComponent(name) + '&go=Go';
+            window.open(url, '_blank');
+        };
+
+        // 8. 查看厂商周边库（跳转到权威手办维基 Hpoi 查看该厂商所有周边）
+        const openManufacturer = (maker) => {
+            if (!maker) return;
+            let cleanMaker = String(maker).trim();
+            const url = 'https://www.hpoi.net/search?type=maker&keyword=' + encodeURIComponent(cleanMaker);
+            window.open(url, '_blank');
+        };
+
+        // 9. 本站厂商快速联动筛选
+        const filterByMaker = (maker) => {
+            if (!maker) return;
+            query.value.keyword = maker;
+            query.value.page = 1;
+            loadFigures();
+            ElementPlus.ElMessage.info(`已为您筛选【${maker}】制作的手办`);
+        };
+
+        const handlePageChange = (p) => { query.value.page = p; loadFigures(); };
+        const resetQuery = () => { query.value = { page: 1, size: 8, keyword: '', rarity: '', status: '' }; loadFigures(); };
+        const getRarityTag = (r) => ({ UR: 'danger', SSR: 'warning', SR: 'success', R: 'info' }[r] || '');
+
+        onMounted(() => {
+            loadFigures();
+            loadCharts();
+        });
+
+        return {
+            figureList, total, query, dialogVisible, dialogType, form,
+            loadFigures, resetQuery, handlePageChange, openDialog, submitForm, deleteFigure,
+            handleFileUpload, getRarityTag, openWiki, openManufacturer, filterByMaker
+        };
+      }
+    }).use(ElementPlus).mount('#app');
+</script>
+</body>
+</html>

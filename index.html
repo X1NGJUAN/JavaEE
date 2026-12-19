@@ -114,6 +114,49 @@
             z-index: 99;
             box-shadow: 0 6px 20px rgba(118, 75, 162, 0.35);
         }
+
+        .user-info-bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .user-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 13px;
+            cursor: pointer;
+            transition: background 0.2s ease;
+        }
+        .user-badge:hover {
+            background: rgba(255, 255, 255, 0.34);
+        }
+        .user-avatar {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 1px solid rgba(255,255,255,0.85);
+        }
+
+        /* 个人资料头像预览 */
+        .profile-avatar-row {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            width: 100%;
+        }
+        .profile-avatar-preview {
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid #c4b5fd;
+            flex-shrink: 0;
+        }
     </style>
 </head>
 <body>
@@ -138,8 +181,19 @@
         <div style="font-size: 18px; font-weight: bold; display: flex; align-items: center; gap: 8px;">
             🌸 <span>次元收藏阁 (OtakuHub)</span>
         </div>
-        <div>
-            <el-button type="success" size="small" round @click="openDialog('add')">+ 发布周边</el-button>
+        <div class="user-info-bar">
+            <template v-if="currentUser">
+                <div class="user-badge" @click="openProfileDialog" title="点击修改个人信息">
+                    <img :src="currentUser.avatar || defaultAvatar" class="user-avatar" />
+                    <span>{{ currentUser.nickname || currentUser.username }}</span>
+                    <span style="font-size: 11px; opacity: 0.85;">✎</span>
+                </div>
+                <el-button type="success" size="small" round @click="openDialog('add')">+ 发布周边</el-button>
+                <el-button type="danger" plain size="small" round @click="logout" style="background: rgba(255,255,255,0.85);">退出</el-button>
+            </template>
+            <template v-else>
+                <el-button type="warning" size="small" round @click="openAuthDialog('login')">🔑 登录 / 注册</el-button>
+            </template>
         </div>
     </div>
 
@@ -190,7 +244,8 @@
         </el-card>
 
         <!-- 手办卡片列表 -->
-        <el-row :gutter="14">
+        <el-empty v-if="figureList.length === 0" description="当前账号还没有手办藏品，点击右上角【+ 发布周边】添加吧~" class="glass-card" style="padding: 40px 0;"></el-empty>
+        <el-row :gutter="14" v-else>
             <el-col :span="6" v-for="item in figureList" :key="item.id">
                 <el-card :body-style="{ padding: '0px' }" class="glass-card" style="margin-bottom: 14px; overflow: hidden;">
                     <img :src="item.imageUrl || 'https://images.unsplash.com/photo-1607604276583-eef5d076aa5f?w=400'" class="figure-img" />
@@ -233,7 +288,7 @@
         </el-row>
 
         <!-- 分页 -->
-        <div style="display: flex; justify-content: center; margin-top: 10px;">
+        <div style="display: flex; justify-content: center; margin-top: 10px;" v-if="total > 0">
             <el-pagination
                     background
                     small
@@ -245,6 +300,68 @@
             </el-pagination>
         </div>
     </div>
+
+    <!-- 登录 / 注册 弹窗 -->
+    <el-dialog :title="authMode === 'login' ? '🌸 登录次元收藏阁' : '✨ 注册新阁主账号'" v-model="authDialogVisible" width="380px" :close-on-click-modal="false">
+        <el-form :model="authForm" label-width="70px" size="default">
+            <el-form-item label="账号">
+                <el-input v-model="authForm.username" placeholder="请输入账号（默认: admin）"></el-input>
+            </el-form-item>
+            <el-form-item label="密码">
+                <el-input v-model="authForm.password" type="password" show-password placeholder="请输入密码（默认: 123456）" @keyup.enter="submitAuth"></el-input>
+            </el-form-item>
+            <el-form-item label="昵称" v-if="authMode === 'register'">
+                <el-input v-model="authForm.nickname" placeholder="选填，如：二次元萌新"></el-input>
+            </el-form-item>
+        </el-form>
+        <div style="text-align: right; margin-top: -10px; margin-bottom: 10px;">
+            <el-button type="primary" link @click="authMode = authMode === 'login' ? 'register' : 'login'">
+                {{ authMode === 'login' ? '没有账号？去注册' : '已有账号？去登录' }}
+            </el-button>
+        </div>
+        <template #footer>
+            <el-button @click="authDialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="submitAuth">{{ authMode === 'login' ? '立即登录' : '注册并登录' }}</el-button>
+        </template>
+    </el-dialog>
+
+    <!-- 修改个人信息 弹窗 -->
+    <el-dialog title="👤 修改个人信息" v-model="profileDialogVisible" width="440px" :close-on-click-modal="false">
+        <el-form :model="profileForm" label-width="75px" size="default">
+            <el-form-item label="头像">
+                <div class="profile-avatar-row">
+                    <img :src="profileForm.avatar || defaultAvatar" class="profile-avatar-preview" />
+                    <div style="flex: 1;">
+                        <input type="file" ref="avatarFileInput" accept="image/*" style="display: none;" @change="handleAvatarUpload" />
+                        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px;">
+                            <el-button size="small" type="primary" plain @click="triggerAvatarSelect">本地上传头像</el-button>
+                            <el-button size="small" text @click="profileForm.avatar = defaultAvatar">恢复默认</el-button>
+                        </div>
+                        <el-input v-model="profileForm.avatar" size="small" placeholder="或粘贴图片 URL（255字符内）" clearable></el-input>
+                    </div>
+                </div>
+            </el-form-item>
+            <el-form-item label="账号">
+                <el-input :model-value="currentUser ? currentUser.username : ''" disabled></el-input>
+            </el-form-item>
+            <el-form-item label="昵称" required>
+                <el-input v-model="profileForm.nickname" maxlength="30" show-word-limit placeholder="请输入新昵称"></el-input>
+            </el-form-item>
+
+            <el-divider content-position="left" style="margin: 16px 0;">修改密码（不改请留空）</el-divider>
+
+            <el-form-item label="原密码">
+                <el-input v-model="profileForm.oldPassword" type="password" show-password placeholder="修改密码时需填写原密码"></el-input>
+            </el-form-item>
+            <el-form-item label="新密码">
+                <el-input v-model="profileForm.newPassword" type="password" show-password placeholder="留空则保持原密码不变"></el-input>
+            </el-form-item>
+        </el-form>
+        <template #footer>
+            <el-button @click="profileDialogVisible = false">取消</el-button>
+            <el-button type="primary" :loading="profileSaving" @click="submitProfile">保存修改</el-button>
+        </template>
+    </el-dialog>
 
     <!-- 侧边 DIY 抽屉 -->
     <el-drawer v-model="drawerVisible" title="🎨 个性化定制：左右看板娘" direction="rtl" size="380px">
@@ -360,7 +477,21 @@
 <script>
     const { createApp, ref, onMounted } = Vue;
 
-    // ====== 封装轻量级原生的浏览器大容量数据库 (IndexedDB)，容量上限高达数 GB ======
+    // ====== Axios 请求拦截器：自动携带当前登录用户的 X-User-Id ======
+    axios.interceptors.request.use(config => {
+        const savedUser = localStorage.getItem('otaku_user');
+        if (savedUser) {
+            try {
+                const user = JSON.parse(savedUser);
+                if (user && user.id) {
+                    config.headers['X-User-Id'] = user.id;
+                }
+            } catch (e) {}
+        }
+        return config;
+    });
+
+    // ====== 封装轻量级原生的浏览器大容量数据库 (IndexedDB) ======
     const DB_NAME = 'OtakuHubDB';
     const DB_STORE = 'character_skins';
     const initDB = () => {
@@ -397,6 +528,7 @@
 
     createApp({
       setup() {
+        const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100';
         const figureList = ref([]);
         const total = ref(0);
         const query = ref({ page: 1, size: 8, keyword: '', rarity: '', status: '' });
@@ -404,6 +536,134 @@
         const dialogType = ref('add');
         const form = ref({});
         const drawerVisible = ref(false);
+
+        // ====== 用户认证相关状态 ======
+        const currentUser = ref(null);
+        const authDialogVisible = ref(false);
+        const authMode = ref('login');
+        const authForm = ref({ username: '', password: '', nickname: '' });
+
+        // ====== 个人信息修改相关状态 ======
+        const profileDialogVisible = ref(false);
+        const profileSaving = ref(false);
+        const avatarFileInput = ref(null);
+        const profileForm = ref({ nickname: '', avatar: '', oldPassword: '', newPassword: '' });
+
+        const openAuthDialog = (mode = 'login') => {
+            authMode.value = mode;
+            authForm.value = { username: '', password: '', nickname: '' };
+            authDialogVisible.value = true;
+        };
+
+        const submitAuth = () => {
+            if (!authForm.value.username || !authForm.value.password) {
+                ElementPlus.ElMessage.warning('请输入账号和密码');
+                return;
+            }
+            const url = authMode.value === 'login' ? '/api/users/login' : '/api/users/register';
+            axios.post(url, authForm.value).then(res => {
+                if (res.data.code === 0) {
+                    const user = res.data.data;
+                    currentUser.value = user;
+                    localStorage.setItem('otaku_user', JSON.stringify(user));
+                    authDialogVisible.value = false;
+                    ElementPlus.ElMessage.success(authMode.value === 'login' ? `欢迎回来，${user.nickname || user.username}！` : '注册成功并已自动登录！');
+                    query.value.page = 1;
+                    loadFigures();
+                    loadCharts();
+                } else {
+                    ElementPlus.ElMessage.error(res.data.msg || '操作失败');
+                }
+            }).catch(err => {
+                const msg = err.response?.data?.msg || err.response?.data?.message || '账号或密码错误';
+                ElementPlus.ElMessage.error(msg);
+            });
+        };
+
+        const logout = () => {
+            localStorage.removeItem('otaku_user');
+            currentUser.value = null;
+            ElementPlus.ElMessage.info('已退出登录');
+            openAuthDialog('login');
+            loadFigures();
+            loadCharts();
+        };
+
+        const openProfileDialog = () => {
+            if (!currentUser.value) {
+                openAuthDialog('login');
+                return;
+            }
+            profileForm.value = {
+                nickname: currentUser.value.nickname || currentUser.value.username || '',
+                avatar: currentUser.value.avatar || '',
+                oldPassword: '',
+                newPassword: ''
+            };
+            profileDialogVisible.value = true;
+        };
+
+        const triggerAvatarSelect = () => {
+            if (avatarFileInput.value) {
+                avatarFileInput.value.click();
+            }
+        };
+
+        const handleAvatarUpload = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const formData = new FormData();
+            formData.append('file', file);
+            axios.post('/api/figures/upload', formData).then(res => {
+                if (res.data.code === 0 && res.data.data) {
+                    profileForm.value.avatar = res.data.data;
+                    ElementPlus.ElMessage.success('头像已上传，点击【保存修改】即可生效！');
+                } else {
+                    ElementPlus.ElMessage.error('头像上传失败，请重试');
+                }
+            }).catch(() => {
+                ElementPlus.ElMessage.error('头像上传失败（请检查后端是否运行或图片是否超过大小限制）');
+            }).finally(() => {
+                e.target.value = '';
+            });
+        };
+
+        const submitProfile = () => {
+            if (!profileForm.value.nickname || !profileForm.value.nickname.trim()) {
+                ElementPlus.ElMessage.warning('昵称不能为空');
+                return;
+            }
+            if (profileForm.value.newPassword && !profileForm.value.oldPassword) {
+                ElementPlus.ElMessage.warning('修改密码时请填写原密码');
+                return;
+            }
+            if (profileForm.value.avatar && profileForm.value.avatar.trim().length > 255) {
+                ElementPlus.ElMessage.warning('头像链接超过255字符，建议点击“本地上传头像”');
+                return;
+            }
+            profileSaving.value = true;
+            axios.put('/api/users/profile', {
+                nickname: profileForm.value.nickname.trim(),
+                avatar: profileForm.value.avatar ? profileForm.value.avatar.trim() : '',
+                oldPassword: profileForm.value.oldPassword,
+                newPassword: profileForm.value.newPassword
+            }).then(res => {
+                if (res.data.code === 0) {
+                    const updatedUser = res.data.data;
+                    currentUser.value = updatedUser;
+                    localStorage.setItem('otaku_user', JSON.stringify(updatedUser));
+                    profileDialogVisible.value = false;
+                    ElementPlus.ElMessage.success(profileForm.value.newPassword ? '个人信息及密码已更新！' : '个人信息更新成功！');
+                } else {
+                    ElementPlus.ElMessage.error(res.data.msg || '保存失败');
+                }
+            }).catch(err => {
+                const msg = err.response?.data?.msg || err.response?.data?.message || '保存失败，请检查输入信息';
+                ElementPlus.ElMessage.error(msg);
+            }).finally(() => {
+                profileSaving.value = false;
+            });
+        };
 
         const presets = {
             miku: 'https://images.weserv.nl/?url=https://static.wikia.nocookie.net/vocaloid/images/5/50/Miku_transparent.png',
@@ -421,12 +681,10 @@
 
         const diy = ref({ ...defaultDiy });
 
-        // 将立绘配置安全存入 IndexedDB
         const saveDiyConfig = async () => {
             await saveToDB('otaku_diy_skin_store', JSON.parse(JSON.stringify(diy.value)));
         };
 
-        // 从 IndexedDB 读取立绘配置
         const loadDiyConfig = async () => {
             const saved = await getFromDB('otaku_diy_skin_store');
             if (saved) {
@@ -447,7 +705,6 @@
             ElementPlus.ElMessage.info('已恢复默认立绘');
         };
 
-        // 本地立绘上传：存入无容量上限的 IndexedDB，无论图片多大都秒级存下，绝不再报错！
         const handleSideUpload = (e, side) => {
             const file = e.target.files[0];
             if (!file) return;
@@ -560,13 +817,24 @@
         const getRarityTag = (r) => ({ UR: 'danger', SSR: 'warning', SR: 'success', R: 'info' }[r] || '');
 
         onMounted(() => {
+            const savedUser = localStorage.getItem('otaku_user');
+            if (savedUser) {
+                try {
+                    currentUser.value = JSON.parse(savedUser);
+                } catch (e) {}
+            } else {
+                openAuthDialog('login');
+            }
             loadDiyConfig();
             loadFigures();
             loadCharts();
         });
 
         return {
-            figureList, total, query, dialogVisible, dialogType, form, drawerVisible,
+            defaultAvatar, figureList, total, query, dialogVisible, dialogType, form, drawerVisible,
+            currentUser, authDialogVisible, authMode, authForm, openAuthDialog, submitAuth, logout,
+            profileDialogVisible, profileSaving, profileForm, avatarFileInput,
+            openProfileDialog, triggerAvatarSelect, handleAvatarUpload, submitProfile,
             diy, saveDiyConfig, setPreset, resetDiyConfig, handleSideUpload,
             loadFigures, resetQuery, handlePageChange, openDialog, submitForm, deleteFigure,
             handleFileUpload, getRarityTag, openWiki, openManufacturer, filterByMaker
